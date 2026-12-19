@@ -11,7 +11,7 @@
 
 set -u
 
-VERSION="1.3.0"
+VERSION="1.4.0"
 
 # ---------------------------------------------------------------- paths ----
 if [ -n "${LLTJ_CONFIG_DIR:-}" ]; then
@@ -48,9 +48,9 @@ IFACE="auto"
 # --------------------------------------------------------------- colors ----
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
     C_BOLD=$'\033[1m'; C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'
-    C_RED=$'\033[31m'; C_CYAN=$'\033[36m'; C_RESET=$'\033[0m'
+    C_RED=$'\033[31m'; C_CYAN=$'\033[36m'; C_DIM=$'\033[2m'; C_RESET=$'\033[0m'
 else
-    C_BOLD=""; C_GREEN=""; C_YELLOW=""; C_RED=""; C_CYAN=""; C_RESET=""
+    C_BOLD=""; C_GREEN=""; C_YELLOW=""; C_RED=""; C_CYAN=""; C_DIM=""; C_RESET=""
 fi
 
 # ----------------------------------------------------------------- i18n ----
@@ -68,11 +68,12 @@ load_lang() {
         L_MODE_UP="upload only"
         L_MODE_BOTH="download + upload"
         L_QUOTA="Quota"
-        L_USED="used"
-        L_REMAINING="remaining"
+        L_TOTAL="Total quota"
+        L_USED="Used"
+        L_REMAINING="Remaining"
         L_UNLIMITED="unlimited"
-        L_DAILY_AVG="Daily average"
-        L_PROJECTED="Projected at period end"
+        L_DAILY_AVG="Daily avg"
+        L_PROJECTED="Projected"
         L_TODAY="Today"
         L_CUMULATIVE="Cumulative"
         L_CUM_DOWN="Cumulative download"
@@ -115,6 +116,9 @@ load_lang() {
         L_SIMPLE="simple"
         L_CUSTOM="custom"
         L_KEEP="Enter to keep"
+        L_DOWN="Download"
+        L_UP="Upload"
+        L_COUNTED="Counted"
         L_BACK="Back"
         L_CURRENT="current"
         L_ENTER_DATE="Enter date (YYYY-MM-DD)"
@@ -145,12 +149,13 @@ load_lang() {
         L_MODE_DOWN="仅下行"
         L_MODE_UP="仅上行"
         L_MODE_BOTH="上下行"
-        L_QUOTA="总流量"
+        L_QUOTA="配额"
+        L_TOTAL="总流量"
         L_USED="已用"
         L_REMAINING="剩余"
         L_UNLIMITED="不限量"
         L_DAILY_AVG="日均流量"
-        L_PROJECTED="预计周期结束用量"
+        L_PROJECTED="预计用量"
         L_TODAY="今日"
         L_CUMULATIVE="累计"
         L_CUM_DOWN="累计下行"
@@ -193,6 +198,9 @@ load_lang() {
         L_SIMPLE="简单"
         L_CUSTOM="自定义"
         L_KEEP="回车保持"
+        L_DOWN="下行"
+        L_UP="上行"
+        L_COUNTED="计费流量"
         L_BACK="返回"
         L_CURRENT="当前"
         L_ENTER_DATE="输入日期 (YYYY-MM-DD)"
@@ -330,6 +338,47 @@ fmt_bytes() {
     }'
 }
 
+disp_width() {  # terminal columns (CJK = 2), byte-wise UTF-8 walk
+    LC_ALL=C awk -v s="$1" 'BEGIN {
+        n = length(s); w = 0
+        for (i = 1; i <= n;) {
+            c = substr(s, i, 1)
+            if (c >= "\360")      { w += 2; i += 4 }
+            else if (c >= "\340") { w += 2; i += 3 }
+            else if (c >= "\300") { w += 1; i += 2 }
+            else                   { w += 1; i += 1 }
+        }
+        print w
+    }'
+}
+
+pad_to() {  # string width -> string padded to width columns
+    local w pad=""
+    w="$(disp_width "$1")"
+    while [ "$w" -lt "$2" ]; do pad="$pad "; w=$((w + 1)); done
+    printf '%s%s' "$1" "$pad"
+}
+
+# Aligned label/value row: label column 12, value right-aligned in 12.
+rpad_to() {  # string width -> right-aligned in width columns
+    local w
+    w="$(disp_width "$1")"
+    printf '%*s%s' "$(( $2 - w ))" '' "$1"
+}
+
+row() {  # label value [extra] [style]
+    printf '    %s%s%12s%s %s\n' "${4:-}" "$(pad_to "$1" 12)" "$2" "$C_RESET" "${3:-}"
+}
+
+section() {  # heading [detail]
+    echo
+    echo "${C_CYAN}${C_BOLD}▸ $1${C_RESET}${2:+  $2}"
+}
+
+menu_item() {  # number text
+    printf '  %s%s)%s %s\n' "${C_CYAN}${C_BOLD}" "$1" "$C_RESET" "$2"
+}
+
 days_between() {  # $1 - $2 in days
     local a b
     a="$(date -d "$1" +%s)"; b="$(date -d "$2" +%s)"
@@ -446,7 +495,7 @@ progress_bar() {  # percent (float)
         n = int(p / 5 + 0.5)
         bar = ""
         for (i = 0; i < 20; i++) bar = bar (i < n ? "█" : "░")
-        printf "[%s] %.1f%%", bar, p
+        printf "[%s]", bar
     }'
 }
 
@@ -478,13 +527,17 @@ show_status() {
     [ "$days_elapsed" -lt 0 ] && days_elapsed=0
     [ "$days_elapsed" -gt "$days_total" ] && days_elapsed="$days_total"
 
-    echo "${C_CYAN}════════════════════════════════════════════${C_RESET}"
-    echo "  ${C_BOLD}$L_TITLE${C_RESET}    $L_IFACE: $iface"
-    echo "${C_CYAN}════════════════════════════════════════════${C_RESET}"
-    echo "$L_PERIOD: $START_DATE ~ $END_DATE   ($(period_mode_label), $L_DAYS_LEFT: $days_left)"
-    echo "$L_PERIOD_DOWN: $(fmt_bytes "$p_rx")    $L_PERIOD_UP: $(fmt_bytes "$p_tx")"
-    echo "${C_BOLD}$L_PERIOD_COUNTED ($(mode_label)): $(fmt_bytes "$p_counted")${C_RESET}"
+    echo "${C_CYAN}════════════════════════════════════════════════${C_RESET}"
+    echo "  ${C_BOLD}$L_TITLE${C_RESET}  ${C_DIM}v$VERSION${C_RESET}          $L_IFACE: ${C_BOLD}$iface${C_RESET}"
+    echo "${C_CYAN}════════════════════════════════════════════════${C_RESET}"
 
+    section "$L_PERIOD" "${C_BOLD}$START_DATE ~ $END_DATE${C_RESET}"
+    echo "  ${C_DIM}$(period_mode_label) · $L_DAYS_LEFT $days_left${C_RESET}"
+    row "$L_DOWN" "$(fmt_bytes "$p_rx")"
+    row "$L_UP" "$(fmt_bytes "$p_tx")"
+    row "$L_COUNTED" "$(fmt_bytes "$p_counted")" "${C_DIM}($(mode_label))${C_RESET}" "$C_BOLD"
+
+    section "$L_QUOTA"
     if [ "$TOTAL_BYTES" -gt 0 ]; then
         local pct remaining color
         pct="$(awk -v a="$p_counted" -v b="$TOTAL_BYTES" 'BEGIN { printf "%.1f", (b > 0 ? a * 100 / b : 0) }')"
@@ -493,29 +546,29 @@ show_status() {
         color="$C_GREEN"
         awk -v p="$pct" 'BEGIN { exit !(p >= 90) }' && color="$C_RED" || \
             { awk -v p="$pct" 'BEGIN { exit !(p >= 70) }' && color="$C_YELLOW"; }
-        echo "$L_QUOTA: $(fmt_bytes "$TOTAL_BYTES")    $L_USED: ${pct}%    $L_REMAINING: $(fmt_bytes "$remaining")"
-        echo "${color}$(progress_bar "$pct")${C_RESET}"
+        row "$L_TOTAL" "$(fmt_bytes "$TOTAL_BYTES")"
+        row "$L_USED" "${pct}%" "${color}$(progress_bar "$pct")${C_RESET}"
+        row "$L_REMAINING" "$(fmt_bytes "$remaining")" "" "${C_BOLD}${color}"
     else
-        echo "$L_QUOTA: $L_UNLIMITED ($L_NOT_SET)"
+        row "$L_TOTAL" "$L_UNLIMITED" "${C_DIM}($L_NOT_SET)${C_RESET}"
     fi
-
     if [ "$days_elapsed" -gt 0 ]; then
         local avg projected
         avg="$(awk -v a="$p_counted" -v d="$days_elapsed" 'BEGIN { printf "%.0f", a / d }')"
         projected="$(awk -v a="$avg" -v d="$days_total" 'BEGIN { printf "%.0f", a * d }')"
-        echo "$L_DAILY_AVG: $(fmt_bytes "$avg")    $L_PROJECTED: $(fmt_bytes "$projected")"
+        row "$L_DAILY_AVG" "$(fmt_bytes "$avg")"
+        row "$L_PROJECTED" "$(fmt_bytes "$projected")"
     fi
 
-    echo "────────────────────────────────────────────"
-    echo "$L_TODAY: ↓ $(fmt_bytes "$t_rx")    ↑ $(fmt_bytes "$t_tx")"
-    echo "$L_CUM_DOWN: $(fmt_bytes "$c_rx")    $L_CUM_UP: $(fmt_bytes "$c_tx")"
-    echo "${C_BOLD}$L_CUM_COUNTED ($(mode_label)): $(fmt_bytes "$c_counted")${C_RESET}  $L_SINCE"
+    section "$L_TODAY" "↓ $(fmt_bytes "$t_rx")    ↑ $(fmt_bytes "$t_tx")"
+    section "$L_CUMULATIVE" "↓ $(fmt_bytes "$c_rx")    ↑ $(fmt_bytes "$c_tx")    ${C_BOLD}$L_COUNTED $(fmt_bytes "$c_counted")${C_RESET}"
+    echo "  ${C_DIM}$L_SINCE${C_RESET}"
 }
 
 # ----------------------------------------------------------------- menus ---
 daily_details() {
     echo
-    printf '%-12s %14s %14s %14s\n' "$L_DATE_COL" "↓" "↑" "$(mode_label)"
+    printf '%s %s %s %s\n' "$(pad_to "$L_DATE_COL" 12)" "$(rpad_to "$L_DOWN" 14)" "$(rpad_to "$L_UP" 14)" "$(rpad_to "$L_COUNTED" 14)"
     echo "────────────────────────────────────────────────────────"
     local found=0 day rx tx
     if [ -f "$DAILY_FILE" ]; then
@@ -535,8 +588,8 @@ daily_details() {
 
 set_language() {
     echo
-    echo "  1) 中文"
-    echo "  2) English"
+    menu_item 1 "中文"
+    menu_item 2 "English"
     printf '%s: ' "$L_CHOOSE"
     local c; read -r c || return
     case "$c" in
@@ -612,9 +665,9 @@ period_menu() {
         echo
         echo "${C_BOLD}── $L_SET_PERIOD ──${C_RESET}"
         echo "$L_CURRENT: $(period_mode_label)   $L_EFFECTIVE: $START_DATE ~ $END_DATE"
-        echo "  1) $L_PERIOD_SIMPLE ($L_CURRENT: $MONTHLY_START_DAY)"
-        echo "  2) $L_PERIOD_CUSTOM ($L_CURRENT: $START_DATE ~ $END_DATE)"
-        echo "  0) $L_BACK"
+        menu_item 1 "$L_PERIOD_SIMPLE ($L_CURRENT: $MONTHLY_START_DAY)"
+        menu_item 2 "$L_PERIOD_CUSTOM ($L_CURRENT: $START_DATE ~ $END_DATE)"
+        menu_item 0 "$L_BACK"
         printf '%s: ' "$L_CHOOSE"
         local c
         read -r c || return
@@ -643,9 +696,9 @@ set_total() {
 
 set_mode() {
     echo
-    echo "  1) $L_MODE_DOWN"
-    echo "  2) $L_MODE_UP"
-    echo "  3) $L_MODE_BOTH"
+    menu_item 1 "$L_MODE_DOWN"
+    menu_item 2 "$L_MODE_UP"
+    menu_item 3 "$L_MODE_BOTH"
     printf '%s (%s: %s): ' "$L_CHOOSE" "$L_CURRENT" "$(mode_label)"
     local c; read -r c || return
     case "$c" in
@@ -659,7 +712,7 @@ set_mode() {
 
 set_iface() {
     echo
-    echo "  0) $L_AUTO ($L_CURRENT: $IFACE)"
+    menu_item 0 "$L_AUTO ($L_CURRENT: $IFACE)"
     local i=0 d name
     local -a names=()
     for d in "$SYS_NET"/*; do
@@ -667,7 +720,7 @@ set_iface() {
         name="$(basename "$d")"
         [ "$name" = "lo" ] && continue
         i=$((i + 1)); names+=("$name")
-        echo "  $i) $name"
+        menu_item "$i" "$name"
     done
     printf '%s: ' "$L_CHOOSE"
     local c; read -r c || return
@@ -692,14 +745,14 @@ settings_menu() {
     while true; do
         echo
         echo "${C_BOLD}── $L_SETTINGS ──${C_RESET}"
-        echo "  1) $L_SET_LANG ($L_CURRENT: $UI_LANG)"
-        echo "  2) $L_SET_PERIOD ($L_CURRENT: $(period_mode_label), $START_DATE ~ $END_DATE)"
+        menu_item 1 "$L_SET_LANG ($L_CURRENT: $UI_LANG)"
+        menu_item 2 "$L_SET_PERIOD ($L_CURRENT: $(period_mode_label), $START_DATE ~ $END_DATE)"
         local cur_total="$L_UNLIMITED"
         [ "$TOTAL_BYTES" -gt 0 ] && cur_total="$(fmt_bytes "$TOTAL_BYTES")"
-        echo "  3) $L_SET_TOTAL ($L_CURRENT: $cur_total)"
-        echo "  4) $L_SET_MODE ($L_CURRENT: $(mode_label))"
-        echo "  5) $L_SET_IFACE ($L_CURRENT: $IFACE)"
-        echo "  0) $L_BACK"
+        menu_item 3 "$L_SET_TOTAL ($L_CURRENT: $cur_total)"
+        menu_item 4 "$L_SET_MODE ($L_CURRENT: $(mode_label))"
+        menu_item 5 "$L_SET_IFACE ($L_CURRENT: $IFACE)"
+        menu_item 0 "$L_BACK"
         printf '%s: ' "$L_CHOOSE"
         local c
         read -r c || return
@@ -820,16 +873,16 @@ uninstall() {
 main_menu() {
     while true; do
         collect
-        echo
         show_status
         echo
-        echo "  1) $L_MENU_REFRESH"
-        echo "  2) $L_MENU_SETTINGS"
-        echo "  3) $L_MENU_DAILY"
-        echo "  4) $L_MENU_RESET"
-        echo "  5) $L_MENU_UPDATE"
-        echo "  6) $L_MENU_UNINSTALL"
-        echo "  0) $L_MENU_EXIT"
+        echo "${C_DIM}────────────────────────────────────────────────${C_RESET}"
+        menu_item 1 "$L_MENU_REFRESH"
+        menu_item 2 "$L_MENU_SETTINGS"
+        menu_item 3 "$L_MENU_DAILY"
+        menu_item 4 "$L_MENU_RESET"
+        menu_item 5 "$L_MENU_UPDATE"
+        menu_item 6 "$L_MENU_UNINSTALL"
+        menu_item 0 "$L_MENU_EXIT"
         printf '%s: ' "$L_CHOOSE"
         local c
         read -r c || return 0

@@ -56,20 +56,29 @@ lltj --help       # 帮助
 菜单示例：
 
 ```
-════════════════════════════════════════════
-  VPS 流量统计 (lltj)    网卡: eth0
-════════════════════════════════════════════
-统计周期: 2026-12-01 ~ 2026-12-31   (简单 · 每月起始日 1, 剩余天数: 12)
-周期下行: 123.45 GB    周期上行: 98.76 GB
-周期计费流量 (上下行): 222.21 GB
-总流量: 1000.00 GB    已用: 22.2%    剩余: 777.79 GB
-[████░░░░░░░░░░░░░░░░] 22.2%
-日均流量: 11.70 GB    预计周期结束用量: 362.70 GB
-────────────────────────────────────────────
-今日: ↓ 3.21 GB    ↑ 2.87 GB
-累计下行: 456.78 GB    累计上行: 390.12 GB
-累计计费流量 (上下行): 846.90 GB  (累计自开始统计之日起)
+════════════════════════════════════════════════
+  VPS 流量统计 (lltj)  v1.4.0          网卡: eth0
+════════════════════════════════════════════════
 
+▸ 统计周期  2026-12-15 ~ 2027-01-14
+  简单 · 每月起始日 15 · 剩余天数 26
+    下行           126.61 GB
+    上行           101.64 GB
+    计费流量       228.25 GB (上下行)
+
+▸ 配额
+    总流量        1000.00 GB
+    已用               22.8% [█████░░░░░░░░░░░░░░░]
+    剩余           771.75 GB
+    日均流量        45.65 GB
+    预计用量         1.38 TB
+
+▸ 今日  ↓ 3.21 GB    ↑ 2.87 GB
+
+▸ 累计  ↓ 126.61 GB    ↑ 101.64 GB    计费流量 228.25 GB
+  (累计自开始统计之日起)
+
+────────────────────────────────────────────────
   1) 刷新
   2) 设置
   3) 周期内每日明细
@@ -166,20 +175,29 @@ lltj --help       # show help
 Menu example:
 
 ```
-════════════════════════════════════════════
-  VPS Traffic Statistics (lltj)    Interface: eth0
-════════════════════════════════════════════
-Period: 2026-12-01 ~ 2026-12-31   (simple · Monthly start day 1, days left: 12)
-Period download: 123.45 GB    Period upload: 98.76 GB
-Period counted traffic (download + upload): 222.21 GB
-Quota: 1000.00 GB    used: 22.2%    remaining: 777.79 GB
-[████░░░░░░░░░░░░░░░░] 22.2%
-Daily average: 11.70 GB    Projected at period end: 362.70 GB
-────────────────────────────────────────────
-Today: ↓ 3.21 GB    ↑ 2.87 GB
-Cumulative download: 456.78 GB    Cumulative upload: 390.12 GB
-Cumulative counted (download + upload): 846.90 GB  (cumulative since statistics started)
+════════════════════════════════════════════════
+  VPS Traffic Statistics (lltj)  v1.4.0          Interface: eth0
+════════════════════════════════════════════════
 
+▸ Period  2026-12-15 ~ 2027-01-14
+  simple · Monthly start day 15 · days left 26
+    Download       126.61 GB
+    Upload         101.64 GB
+    Counted        228.25 GB (download + upload)
+
+▸ Quota
+    Total quota   1000.00 GB
+    Used               22.8% [█████░░░░░░░░░░░░░░░]
+    Remaining      771.75 GB
+    Daily avg       45.65 GB
+    Projected        1.38 TB
+
+▸ Today  ↓ 3.21 GB    ↑ 2.87 GB
+
+▸ Cumulative  ↓ 126.61 GB    ↑ 101.64 GB    Counted 228.25 GB
+  (cumulative since statistics started)
+
+────────────────────────────────────────────────
   1) Refresh
   2) Settings
   3) Daily details in period

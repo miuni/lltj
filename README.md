@@ -6,11 +6,11 @@
 
 ## 中文
 
-一个轻量的 VPS 流量统计一键脚本。安装后输入 **`ll`** 即可打开菜单，查看统计周期内用量、总流量配额、剩余流量和累计用量。
+一个轻量的 VPS 流量统计一键脚本。安装后输入 **`lltj`** 即可打开菜单，查看统计周期内用量、总流量配额、剩余流量和累计用量。（命令不用 `ll`，因为很多系统自带 `ll` = `ls -la` 别名，会把脚本盖住。）
 
 ### 功能
 
-- 输入 `ll` 调出菜单，默认页面直接显示：
+- 输入 `lltj` 调出菜单，默认页面直接显示：
   - 设置时间段（起始 ~ 结束日期）内的下行 / 上行 / 计费流量
   - VPS 总流量、已用百分比进度条、剩余流量
   - 日均流量与预计周期结束用量
@@ -41,16 +41,16 @@ cd lltj
 bash install.sh
 ```
 
-安装脚本会：把 `ll` 装到 `/usr/local/bin/ll`（非 root 用户为 `~/.local/bin/ll`）、创建配置/数据目录、启用每分钟采样的 systemd timer（无 systemd 时用 cron），并立即做一次基线采样。在交互终端中安装完成后会自动打开菜单。
+安装脚本会：把 `lltj` 装到 `/usr/local/bin/lltj`（非 root 用户为 `~/.local/bin/lltj`）、创建配置/数据目录、启用每分钟采样的 systemd timer（无 systemd 时用 cron），并立即做一次基线采样。在交互终端中安装完成后会自动打开菜单。
 
 ### 使用
 
 ```bash
-ll              # 打开菜单
-ll --status     # 只打印状态（适合脚本调用）
-ll --collect    # 采样一次（定时任务使用）
-ll --update     # 从 GitHub 更新脚本
-ll --help       # 帮助
+lltj              # 打开菜单
+lltj --status     # 只打印状态（适合脚本调用）
+lltj --collect    # 采样一次（定时任务使用）
+lltj --update     # 从 GitHub 更新脚本
+lltj --help       # 帮助
 ```
 
 菜单示例：
@@ -84,7 +84,7 @@ ll --help       # 帮助
 
 ### 更新
 
-菜单中选「5) 更新脚本」（或运行 `ll --update`）：脚本会从 GitHub 仓库拉取最新版 `ll`，校验通过后替换并自动重启菜单，配置和统计数据保留，旧版备份为 `ll.bak`。
+菜单中选「5) 更新脚本」（或运行 `lltj --update`）：脚本会从 GitHub 仓库拉取最新版 `lltj`，校验通过后替换并自动重启菜单，配置和统计数据保留，旧版备份为 `lltj.bak`。
 
 也可以用 git 更新：`cd lltj && git pull && bash install.sh`。（若使用私人 fork，更新前需先 `export GITHUB_TOKEN=<your-token>`。）
 
@@ -95,12 +95,12 @@ ll --help       # 帮助
 - VPS 重启后网卡计数器清零，脚本会识别计数器回退并正确衔接，不会产生负数或重复计数。
 - 容量换算为 1024 进制（1 GB = 1024 MB）。部分服务商按 1000 进制计费，配额设置时可预留余量。
 - 跨午夜的差值归入采样当天；每分钟采样一次，误差可忽略。
-- 卸载：菜单中选「卸载」，或手动删除 `/usr/local/bin/ll`、systemd timer（`lltj-collect.timer`）与数据目录。
+- 卸载：菜单中选「卸载」，或手动删除 `/usr/local/bin/lltj`、systemd timer（`lltj-collect.timer`）与数据目录。
 
 ### 常见问题
 
-**输入 `ll` 提示 command not found？**
-确认 `/usr/local/bin`（或 `~/.local/bin`）在 `PATH` 中，或重新登录 SSH。也可以直接运行 `/usr/local/bin/ll`。
+**输入 `lltj` 提示 command not found？**
+确认 `/usr/local/bin`（或 `~/.local/bin`）在 `PATH` 中，或重新登录 SSH。也可以直接运行 `/usr/local/bin/lltj`。
 
 **流量和服务商面板对不上？**
 先确认「流量计算方式」与服务商计费规则一致（有的只算出站/上行，有的上下行都算），再确认统计周期与服务商的账单周期一致。另外本脚本从安装时开始统计，安装前的用量不在内。
@@ -116,11 +116,11 @@ MIT
 
 ## English
 
-A lightweight one-click VPS traffic statistics script. After installation, type **`ll`** to open the menu and see period usage, total quota, remaining traffic, and cumulative usage.
+A lightweight one-click VPS traffic statistics script. After installation, type **`lltj`** to open the menu and see period usage, total quota, remaining traffic, and cumulative usage. (The command is not `ll` because many systems alias `ll` to `ls -la`, which would shadow the script.)
 
 ### Features
 
-- Type `ll` to open the menu. The default page shows:
+- Type `lltj` to open the menu. The default page shows:
   - Download / upload / counted traffic within the configured period (start ~ end date)
   - Total VPS quota, used-percentage progress bar, and remaining traffic
   - Daily average and projected usage at period end
@@ -151,16 +151,16 @@ cd lltj
 bash install.sh
 ```
 
-The installer places `ll` at `/usr/local/bin/ll` (`~/.local/bin/ll` for non-root users), creates the config/data directories, enables a per-minute systemd timer (cron if systemd is unavailable), and takes an initial baseline sample. In an interactive terminal the menu opens automatically after installation.
+The installer places `lltj` at `/usr/local/bin/lltj` (`~/.local/bin/lltj` for non-root users), creates the config/data directories, enables a per-minute systemd timer (cron if systemd is unavailable), and takes an initial baseline sample. In an interactive terminal the menu opens automatically after installation.
 
 ### Usage
 
 ```bash
-ll              # open the menu
-ll --status     # print status once (for scripts)
-ll --collect    # sample counters once (used by the timer/cron)
-ll --update     # update the script from GitHub
-ll --help       # show help
+lltj              # open the menu
+lltj --status     # print status once (for scripts)
+lltj --collect    # sample counters once (used by the timer/cron)
+lltj --update     # update the script from GitHub
+lltj --help       # show help
 ```
 
 Menu example:
@@ -194,7 +194,7 @@ On first use, open Settings and confirm: the statistics period (simple mode star
 
 ### Updating
 
-Choose "5) Update script" in the menu (or run `ll --update`): the script downloads the latest `ll` from GitHub, validates it, replaces the installed copy, and restarts the menu. Config and statistics data are preserved, and the old version is kept as `ll.bak`.
+Choose "5) Update script" in the menu (or run `lltj --update`): the script downloads the latest `lltj` from GitHub, validates it, replaces the installed copy, and restarts the menu. Config and statistics data are preserved, and the old version is kept as `lltj.bak`.
 
 You can also update with git: `cd lltj && git pull && bash install.sh`. (With a private fork, run `export GITHUB_TOKEN=<your-token>` first.)
 
@@ -205,12 +205,12 @@ You can also update with git: `cd lltj && git pull && bash install.sh`. (With a 
 - Interface counters reset to zero on reboot; the script detects the rollback and continues correctly, with no negative or double counting.
 - Sizes are 1024-based (1 GB = 1024 MB). Some providers bill 1000-based; leave some headroom in the quota if so.
 - A delta spanning midnight is attributed to the sampling day; with per-minute sampling the error is negligible.
-- Uninstall: choose "Uninstall" in the menu, or manually remove `/usr/local/bin/ll`, the systemd timer (`lltj-collect.timer`), and the data directory.
+- Uninstall: choose "Uninstall" in the menu, or manually remove `/usr/local/bin/lltj`, the systemd timer (`lltj-collect.timer`), and the data directory.
 
 ### FAQ
 
-**`ll` says "command not found"?**
-Make sure `/usr/local/bin` (or `~/.local/bin`) is in your `PATH`, or log in again over SSH. You can also run `/usr/local/bin/ll` directly.
+**`lltj` says "command not found"?**
+Make sure `/usr/local/bin` (or `~/.local/bin`) is in your `PATH`, or log in again over SSH. You can also run `/usr/local/bin/lltj` directly.
 
 **Numbers don't match the provider's panel?**
 First check that the counting mode matches the provider's billing rule (some count outbound/upload only, others count both), and that the statistics period matches the billing cycle. Also note this script only counts from installation time; earlier usage is not included.

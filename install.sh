@@ -31,25 +31,32 @@ fi
 echo "==> Installing lltj (VPS traffic statistics)..."
 mkdir -p "$BIN_DIR" "$CONFIG_DIR" "$DATA_DIR"
 
-# ------------------------------------------------------------- get `ll` ----
-if [ -f "$SCRIPT_DIR/ll" ]; then
-    echo "==> Using local ./ll"
-    cp "$SCRIPT_DIR/ll" "$BIN_DIR/ll"
+# ------------------------------------------------------------- get `lltj` ----
+if [ -f "$SCRIPT_DIR/lltj" ]; then
+    echo "==> Using local ./lltj"
+    cp "$SCRIPT_DIR/lltj" "$BIN_DIR/lltj"
 else
-    echo "==> Downloading ll from $REPO@$BRANCH"
+    echo "==> Downloading lltj from $REPO@$BRANCH"
     if [ -n "$TOKEN" ]; then
         curl -fsSL \
             -H "Authorization: Bearer $TOKEN" \
             -H "Accept: application/vnd.github.raw" \
-            "https://api.github.com/repos/$REPO/contents/ll?ref=$BRANCH" \
-            -o "$BIN_DIR/ll"
+            "https://api.github.com/repos/$REPO/contents/lltj?ref=$BRANCH" \
+            -o "$BIN_DIR/lltj"
     else
         curl -fsSL \
-            "https://raw.githubusercontent.com/$REPO/$BRANCH/ll" \
-            -o "$BIN_DIR/ll"
+            "https://raw.githubusercontent.com/$REPO/$BRANCH/lltj" \
+            -o "$BIN_DIR/lltj"
     fi
 fi
-chmod +x "$BIN_DIR/ll"
+chmod +x "$BIN_DIR/lltj"
+
+# Migration from pre-1.3.0 (command was named ll, which collides with the
+# common shell alias ll='ls -la'): remove our old binary if present.
+if [ -f "$BIN_DIR/ll" ] && grep -q 'lltj' "$BIN_DIR/ll" 2>/dev/null; then
+    rm -f "$BIN_DIR/ll" "$BIN_DIR/ll.bak"
+    echo "==> Removed legacy ll command (renamed to lltj)"
+fi
 
 # ------------------------------------------- per-minute sampling job -------
 install_systemd_timer() {
@@ -59,7 +66,7 @@ Description=lltj traffic counter sampling
 
 [Service]
 Type=oneshot
-ExecStart=$BIN_DIR/ll --collect
+ExecStart=$BIN_DIR/lltj --collect
 EOF
     cat > /etc/systemd/system/lltj-collect.timer <<'EOF'
 [Unit]
@@ -79,8 +86,12 @@ EOF
 }
 
 install_cron() {
-    local line="* * * * * $BIN_DIR/ll --collect >/dev/null 2>&1"
-    if crontab -l 2>/dev/null | grep -Fq 'll --collect'; then
+    # drop legacy pre-1.3.0 cron entry (command was named ll)
+    if crontab -l 2>/dev/null | grep -Fq '/ll --collect'; then
+        crontab -l 2>/dev/null | grep -v '/ll --collect' | crontab - || true
+    fi
+    local line="* * * * * $BIN_DIR/lltj --collect >/dev/null 2>&1"
+    if crontab -l 2>/dev/null | grep -Fq 'lltj --collect'; then
         echo "==> cron entry already present"
     else
         (crontab -l 2>/dev/null; echo "$line") | crontab -
@@ -95,12 +106,12 @@ elif command -v crontab >/dev/null 2>&1; then
     install_cron
 else
     echo "!! No systemd or cron found. Traffic is then only sampled when you"
-    echo "!! run ll / ll --status. Add a per-minute job manually:"
-    echo "!!   * * * * * $BIN_DIR/ll --collect"
+    echo "!! run lltj / lltj --status. Add a per-minute job manually:"
+    echo "!!   * * * * * $BIN_DIR/lltj --collect"
 fi
 
 # Baseline sample so counting starts now.
-"$BIN_DIR/ll" --collect || true
+"$BIN_DIR/lltj" --collect || true
 
 case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
@@ -108,9 +119,9 @@ case ":$PATH:" in
 esac
 
 echo
-echo "==> Done. Type  ll  to open the menu. / 安装完成，输入 ll 打开菜单。"
+echo "==> Done. Type  lltj  to open the menu. / 安装完成，输入 lltj 打开菜单。"
 
 # Open the menu right away in an interactive terminal.
 if [ -z "${LLTJ_NO_OPEN:-}" ] && [ -t 1 ] && [ -r /dev/tty ]; then
-    "$BIN_DIR/ll" </dev/tty || true
+    "$BIN_DIR/lltj" </dev/tty || true
 fi

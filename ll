@@ -1,0 +1,693 @@
+#!/usr/bin/env bash
+# lltj - VPS traffic statistics
+# Usage: ll            open the menu
+#        ll --status   print status once (non-interactive)
+#        ll --collect  sample interface counters once (used by timer/cron)
+#        ll --help     show help
+#
+# Data model: every minute the RX/TX counters of the main interface are
+# sampled; the delta since the previous sample is added to today's row in
+# daily.tsv. Counter resets (reboot) are detected and handled.
+
+set -u
+
+VERSION="1.0.0"
+
+# ---------------------------------------------------------------- paths ----
+if [ -n "${LLTJ_CONFIG_DIR:-}" ]; then
+    CONFIG_DIR="$LLTJ_CONFIG_DIR"
+elif [ "$(id -u)" = "0" ]; then
+    CONFIG_DIR="/etc/lltj"
+else
+    CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/lltj"
+fi
+
+if [ -n "${LLTJ_DATA_DIR:-}" ]; then
+    DATA_DIR="$LLTJ_DATA_DIR"
+elif [ "$(id -u)" = "0" ]; then
+    DATA_DIR="/var/lib/lltj"
+else
+    DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/lltj"
+fi
+
+CONFIG_FILE="$CONFIG_DIR/config"
+DAILY_FILE="$DATA_DIR/daily.tsv"
+STATE_FILE="$DATA_DIR/state"
+SYS_NET="${LLTJ_SYS_NET:-/sys/class/net}"
+
+# ------------------------------------------------------------- defaults ----
+UI_LANG="zh"
+START_DATE=""
+END_DATE=""
+TOTAL_BYTES=0          # 0 = unlimited / not set
+MODE="both"            # down | up | both
+IFACE="auto"
+
+# --------------------------------------------------------------- colors ----
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+    C_BOLD=$'\033[1m'; C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'
+    C_RED=$'\033[31m'; C_CYAN=$'\033[36m'; C_RESET=$'\033[0m'
+else
+    C_BOLD=""; C_GREEN=""; C_YELLOW=""; C_RED=""; C_CYAN=""; C_RESET=""
+fi
+
+# ----------------------------------------------------------------- i18n ----
+load_lang() {
+    if [ "$UI_LANG" = "en" ]; then
+        L_TITLE="VPS Traffic Statistics (lltj)"
+        L_IFACE="Interface"
+        L_AUTO="auto"
+        L_PERIOD="Period"
+        L_DAYS_LEFT="days left"
+        L_PERIOD_DOWN="Period download"
+        L_PERIOD_UP="Period upload"
+        L_PERIOD_COUNTED="Period counted traffic"
+        L_MODE_DOWN="download only"
+        L_MODE_UP="upload only"
+        L_MODE_BOTH="download + upload"
+        L_QUOTA="Quota"
+        L_USED="used"
+        L_REMAINING="remaining"
+        L_UNLIMITED="unlimited"
+        L_DAILY_AVG="Daily average"
+        L_PROJECTED="Projected at period end"
+        L_TODAY="Today"
+        L_CUMULATIVE="Cumulative"
+        L_CUM_DOWN="Cumulative download"
+        L_CUM_UP="Cumulative upload"
+        L_CUM_COUNTED="Cumulative counted"
+        L_SINCE="(cumulative since statistics started)"
+        L_MENU_REFRESH="Refresh"
+        L_MENU_SETTINGS="Settings"
+        L_MENU_DAILY="Daily details in period"
+        L_MENU_RESET="Reset statistics data"
+        L_MENU_UNINSTALL="Uninstall"
+        L_MENU_EXIT="Exit"
+        L_CHOOSE="Choose"
+        L_INVALID="Invalid choice."
+        L_PRESS_ENTER="Press Enter to continue..."
+        L_SETTINGS="Settings"
+        L_SET_LANG="Language / 语言"
+        L_SET_START="Start date"
+        L_SET_END="End date"
+        L_SET_TOTAL="Total quota"
+        L_SET_MODE="Counting mode"
+        L_SET_IFACE="Interface"
+        L_BACK="Back"
+        L_CURRENT="current"
+        L_ENTER_DATE="Enter date (YYYY-MM-DD)"
+        L_DATE_ERR="Invalid date, format must be YYYY-MM-DD."
+        L_RANGE_ERR="Start date must not be after end date."
+        L_ENTER_TOTAL="Enter total quota (e.g. 1000, 500GB, 1TB; 0 = unlimited)"
+        L_TOTAL_ERR="Invalid amount."
+        L_SAVED="Saved."
+        L_CONFIRM_RESET="Delete all recorded traffic data?"
+        L_CONFIRM_UNINSTALL="Uninstall lltj (remove ll command and timer)?"
+        L_CONFIRM_PURGE="Also delete config and recorded data?"
+        L_CANCELLED="Cancelled."
+        L_DONE="Done."
+        L_YESNO="[y/N]"
+        L_NO_DATA="No data in this period yet."
+        L_DATE_COL="Date"
+        L_UNINSTALL_DONE="Uninstalled. Run install.sh again to reinstall."
+        L_NOT_SET="not set"
+    else
+        L_TITLE="VPS 流量统计 (lltj)"
+        L_IFACE="网卡"
+        L_AUTO="自动"
+        L_PERIOD="统计周期"
+        L_DAYS_LEFT="剩余天数"
+        L_PERIOD_DOWN="周期下行"
+        L_PERIOD_UP="周期上行"
+        L_PERIOD_COUNTED="周期计费流量"
+        L_MODE_DOWN="仅下行"
+        L_MODE_UP="仅上行"
+        L_MODE_BOTH="上下行"
+        L_QUOTA="总流量"
+        L_USED="已用"
+        L_REMAINING="剩余"
+        L_UNLIMITED="不限量"
+        L_DAILY_AVG="日均流量"
+        L_PROJECTED="预计周期结束用量"
+        L_TODAY="今日"
+        L_CUMULATIVE="累计"
+        L_CUM_DOWN="累计下行"
+        L_CUM_UP="累计上行"
+        L_CUM_COUNTED="累计计费流量"
+        L_SINCE="(累计自开始统计之日起)"
+        L_MENU_REFRESH="刷新"
+        L_MENU_SETTINGS="设置"
+        L_MENU_DAILY="周期内每日明细"
+        L_MENU_RESET="清空统计数据"
+        L_MENU_UNINSTALL="卸载"
+        L_MENU_EXIT="退出"
+        L_CHOOSE="请选择"
+        L_INVALID="无效选择。"
+        L_PRESS_ENTER="按回车继续..."
+        L_SETTINGS="设置"
+        L_SET_LANG="语言 / Language"
+        L_SET_START="统计起始日期"
+        L_SET_END="统计结束日期"
+        L_SET_TOTAL="VPS 总流量"
+        L_SET_MODE="流量计算方式"
+        L_SET_IFACE="统计网卡"
+        L_BACK="返回"
+        L_CURRENT="当前"
+        L_ENTER_DATE="输入日期 (YYYY-MM-DD)"
+        L_DATE_ERR="日期无效，格式须为 YYYY-MM-DD。"
+        L_RANGE_ERR="起始日期不能晚于结束日期。"
+        L_ENTER_TOTAL="输入总流量 (如 1000、500GB、1TB；0 = 不限量)"
+        L_TOTAL_ERR="数量无效。"
+        L_SAVED="已保存。"
+        L_CONFIRM_RESET="确定清空全部流量统计数据？"
+        L_CONFIRM_UNINSTALL="确定卸载 lltj（删除 ll 命令和定时任务）？"
+        L_CONFIRM_PURGE="同时删除配置和统计数据？"
+        L_CANCELLED="已取消。"
+        L_DONE="完成。"
+        L_YESNO="[y/N]"
+        L_NO_DATA="该周期内暂无数据。"
+        L_DATE_COL="日期"
+        L_UNINSTALL_DONE="已卸载。重新运行 install.sh 即可重装。"
+        L_NOT_SET="未设置"
+    fi
+}
+
+mode_label() {
+    case "$MODE" in
+        down) echo "$L_MODE_DOWN" ;;
+        up)   echo "$L_MODE_UP" ;;
+        *)    echo "$L_MODE_BOTH" ;;
+    esac
+}
+
+# --------------------------------------------------------------- config ----
+valid_date() {
+    case "$1" in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+        *) return 1 ;;
+    esac
+    [ "$(date -d "$1" +%F 2>/dev/null)" = "$1" ]
+}
+
+today() { echo "${LLTJ_TODAY:-$(date +%F)}"; }
+
+default_period() {
+    local first
+    first="$(date +%Y-%m-01)"
+    START_DATE="$first"
+    END_DATE="$(date -d "$first +1 month -1 day" +%F)"
+}
+
+load_config() {
+    default_period
+    [ -f "$CONFIG_FILE" ] || return 0
+    local key value
+    while IFS='=' read -r key value; do
+        case "$key" in
+            UI_LANG)     [ "$value" = "en" ] || [ "$value" = "zh" ] && UI_LANG="$value" ;;
+            START_DATE)  valid_date "$value" && START_DATE="$value" ;;
+            END_DATE)    valid_date "$value" && END_DATE="$value" ;;
+            TOTAL_BYTES) case "$value" in ''|*[!0-9]*) ;; *) TOTAL_BYTES="$value" ;; esac ;;
+            MODE)        case "$value" in down|up|both) MODE="$value" ;; esac ;;
+            IFACE)       [ -n "$value" ] && IFACE="$value" ;;
+        esac
+    done < "$CONFIG_FILE"
+    if [ "$START_DATE" \> "$END_DATE" ]; then
+        local tmp="$START_DATE"; START_DATE="$END_DATE"; END_DATE="$tmp"
+    fi
+}
+
+save_config() {
+    mkdir -p "$CONFIG_DIR"
+    local tmp="$CONFIG_FILE.tmp.$$"
+    {
+        echo "UI_LANG=$UI_LANG"
+        echo "START_DATE=$START_DATE"
+        echo "END_DATE=$END_DATE"
+        echo "TOTAL_BYTES=$TOTAL_BYTES"
+        echo "MODE=$MODE"
+        echo "IFACE=$IFACE"
+    } > "$tmp" && mv "$tmp" "$CONFIG_FILE"
+}
+
+# -------------------------------------------------------------- helpers ----
+fmt_bytes() {
+    awk -v b="$1" 'BEGIN {
+        split("B KB MB GB TB PB", u, " ")
+        i = 1
+        while (b >= 1024 && i < 6) { b /= 1024; i++ }
+        if (i == 1) printf "%d %s", b, u[i]
+        else printf "%.2f %s", b, u[i]
+    }'
+}
+
+days_between() {  # $1 - $2 in days
+    local a b
+    a="$(date -d "$1" +%s)"; b="$(date -d "$2" +%s)"
+    echo $(( (a - b) / 86400 ))
+}
+
+counted_of() {  # rx tx -> counted bytes per MODE
+    case "$MODE" in
+        down) echo "$1" ;;
+        up)   echo "$2" ;;
+        *)    awk -v a="$1" -v b="$2" 'BEGIN { printf "%.0f", a + b }' ;;
+    esac
+}
+
+pause() {
+    printf '%s' "$L_PRESS_ENTER"
+    read -r _ || true
+}
+
+confirm() {  # $1 = question
+    local ans
+    printf '%s %s ' "$1" "$L_YESNO"
+    read -r ans || return 1
+    case "$ans" in y|Y|yes|YES) return 0 ;; *) return 1 ;; esac
+}
+
+# ------------------------------------------------------------ collecting ---
+detect_iface() {
+    if [ "$IFACE" != "auto" ] && [ -d "$SYS_NET/$IFACE" ]; then
+        echo "$IFACE"; return 0
+    fi
+    local dev=""
+    if command -v ip >/dev/null 2>&1; then
+        dev="$(ip route show default 2>/dev/null | awk '/^default/ { for (i=1;i<=NF;i++) if ($i=="dev") { print $(i+1); exit } }')"
+    fi
+    if [ -n "$dev" ] && [ -d "$SYS_NET/$dev" ]; then
+        echo "$dev"; return 0
+    fi
+    local d
+    for d in "$SYS_NET"/*; do
+        [ -d "$d" ] || continue
+        [ "$(basename "$d")" = "lo" ] && continue
+        basename "$d"; return 0
+    done
+    return 1
+}
+
+read_counters() {  # $1 = iface -> "rx tx"
+    local rx tx
+    rx="$(cat "$SYS_NET/$1/statistics/rx_bytes" 2>/dev/null)"
+    tx="$(cat "$SYS_NET/$1/statistics/tx_bytes" 2>/dev/null)"
+    case "$rx" in ''|*[!0-9]*) return 1 ;; esac
+    case "$tx" in ''|*[!0-9]*) return 1 ;; esac
+    echo "$rx $tx"
+}
+
+collect() {
+    mkdir -p "$DATA_DIR"
+    # Serialize timer / menu / manual runs when flock is available.
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>"$DATA_DIR/.lock" 2>/dev/null || true
+        flock -n 9 2>/dev/null || return 0
+    fi
+    local iface counters rx tx
+    iface="$(detect_iface)" || return 0
+    counters="$(read_counters "$iface")" || return 0
+    rx="${counters%% *}"; tx="${counters##* }"
+
+    local s_iface="" s_rx=0 s_tx=0
+    if [ -f "$STATE_FILE" ]; then
+        read -r s_iface s_rx s_tx < "$STATE_FILE" || true
+    fi
+    case "$s_rx" in ''|*[!0-9]*) s_rx=0 ;; esac
+    case "$s_tx" in ''|*[!0-9]*) s_tx=0 ;; esac
+
+    # First run or interface changed: only set the baseline. Traffic before
+    # statistics started cannot be recovered, so it is not counted.
+    if [ "$s_iface" != "$iface" ]; then
+        echo "$iface $rx $tx" > "$STATE_FILE"
+        touch "$DAILY_FILE"
+        return 0
+    fi
+
+    local drx dtx
+    # Counter went backwards => reboot / interface reset. Everything counted
+    # since the reset is new traffic.
+    if [ "$rx" -ge "$s_rx" ]; then drx=$((rx - s_rx)); else drx="$rx"; fi
+    if [ "$tx" -ge "$s_tx" ]; then dtx=$((tx - s_tx)); else dtx="$tx"; fi
+    echo "$iface $rx $tx" > "$STATE_FILE"
+    [ "$drx" -eq 0 ] && [ "$dtx" -eq 0 ] && { touch "$DAILY_FILE"; return 0; }
+
+    local day tmp
+    day="$(today)"
+    tmp="$DAILY_FILE.tmp.$$"
+    awk -F '\t' -v OFS='\t' -v day="$day" -v drx="$drx" -v dtx="$dtx" '
+        $1 == day { $2 += drx; $3 += dtx; found = 1 }
+        { print }
+        END { if (!found) print day, drx, dtx }
+    ' "$DAILY_FILE" 2>/dev/null | sort > "$tmp" && mv "$tmp" "$DAILY_FILE"
+}
+
+sum_range() {  # start end -> "rx tx" ; empty start/end = all
+    [ -f "$DAILY_FILE" ] || { echo "0 0"; return; }
+    awk -F '\t' -v s="$1" -v e="$2" '
+        (s == "" || $1 >= s) && (e == "" || $1 <= e) { rx += $2; tx += $3 }
+        END { printf "%.0f %.0f", rx, tx }
+    ' "$DAILY_FILE"
+}
+
+# ---------------------------------------------------------------- status ---
+progress_bar() {  # percent (float)
+    awk -v p="$1" 'BEGIN {
+        if (p > 100) p = 100
+        n = int(p / 5 + 0.5)
+        bar = ""
+        for (i = 0; i < 20; i++) bar = bar (i < n ? "█" : "░")
+        printf "[%s] %.1f%%", bar, p
+    }'
+}
+
+show_status() {
+    local iface period cum today_sum
+    iface="$(detect_iface || echo '?')"
+    period="$(sum_range "$START_DATE" "$END_DATE")"
+    cum="$(sum_range "" "")"
+    today_sum="$(sum_range "$(today)" "$(today)")"
+    local p_rx="${period%% *}" p_tx="${period##* }"
+    local c_rx="${cum%% *}"    c_tx="${cum##* }"
+    local t_rx="${today_sum%% *}" t_tx="${today_sum##* }"
+    local p_counted c_counted
+    p_counted="$(counted_of "$p_rx" "$p_tx")"
+    c_counted="$(counted_of "$c_rx" "$c_tx")"
+
+    local days_total days_left days_elapsed
+    days_total=$(( $(days_between "$END_DATE" "$START_DATE") + 1 ))
+    days_left="$(days_between "$END_DATE" "$(today)")"
+    [ "$days_left" -lt 0 ] && days_left=0
+    # Daily average counts from the later of period start / first recorded
+    # day, so installing mid-period does not understate the average.
+    local avg_start="$START_DATE" first_day=""
+    [ -f "$DAILY_FILE" ] && first_day="$(head -n 1 "$DAILY_FILE" | cut -f1)"
+    if valid_date "$first_day" && [ "$first_day" \> "$avg_start" ]; then
+        avg_start="$first_day"
+    fi
+    days_elapsed=$(( $(days_between "$(today)" "$avg_start") + 1 ))
+    [ "$days_elapsed" -lt 0 ] && days_elapsed=0
+    [ "$days_elapsed" -gt "$days_total" ] && days_elapsed="$days_total"
+
+    echo "${C_CYAN}════════════════════════════════════════════${C_RESET}"
+    echo "  ${C_BOLD}$L_TITLE${C_RESET}    $L_IFACE: $iface"
+    echo "${C_CYAN}════════════════════════════════════════════${C_RESET}"
+    echo "$L_PERIOD: $START_DATE ~ $END_DATE   ($L_DAYS_LEFT: $days_left)"
+    echo "$L_PERIOD_DOWN: $(fmt_bytes "$p_rx")    $L_PERIOD_UP: $(fmt_bytes "$p_tx")"
+    echo "${C_BOLD}$L_PERIOD_COUNTED ($(mode_label)): $(fmt_bytes "$p_counted")${C_RESET}"
+
+    if [ "$TOTAL_BYTES" -gt 0 ]; then
+        local pct remaining color
+        pct="$(awk -v a="$p_counted" -v b="$TOTAL_BYTES" 'BEGIN { printf "%.1f", (b > 0 ? a * 100 / b : 0) }')"
+        remaining=$((TOTAL_BYTES - p_counted))
+        [ "$remaining" -lt 0 ] && remaining=0
+        color="$C_GREEN"
+        awk -v p="$pct" 'BEGIN { exit !(p >= 90) }' && color="$C_RED" || \
+            { awk -v p="$pct" 'BEGIN { exit !(p >= 70) }' && color="$C_YELLOW"; }
+        echo "$L_QUOTA: $(fmt_bytes "$TOTAL_BYTES")    $L_USED: ${pct}%    $L_REMAINING: $(fmt_bytes "$remaining")"
+        echo "${color}$(progress_bar "$pct")${C_RESET}"
+    else
+        echo "$L_QUOTA: $L_UNLIMITED ($L_NOT_SET)"
+    fi
+
+    if [ "$days_elapsed" -gt 0 ]; then
+        local avg projected
+        avg="$(awk -v a="$p_counted" -v d="$days_elapsed" 'BEGIN { printf "%.0f", a / d }')"
+        projected="$(awk -v a="$avg" -v d="$days_total" 'BEGIN { printf "%.0f", a * d }')"
+        echo "$L_DAILY_AVG: $(fmt_bytes "$avg")    $L_PROJECTED: $(fmt_bytes "$projected")"
+    fi
+
+    echo "────────────────────────────────────────────"
+    echo "$L_TODAY: ↓ $(fmt_bytes "$t_rx")    ↑ $(fmt_bytes "$t_tx")"
+    echo "$L_CUM_DOWN: $(fmt_bytes "$c_rx")    $L_CUM_UP: $(fmt_bytes "$c_tx")"
+    echo "${C_BOLD}$L_CUM_COUNTED ($(mode_label)): $(fmt_bytes "$c_counted")${C_RESET}  $L_SINCE"
+}
+
+# ----------------------------------------------------------------- menus ---
+daily_details() {
+    echo
+    printf '%-12s %14s %14s %14s\n' "$L_DATE_COL" "↓" "↑" "$(mode_label)"
+    echo "────────────────────────────────────────────────────────"
+    local found=0 day rx tx
+    if [ -f "$DAILY_FILE" ]; then
+        while IFS="$(printf '\t')" read -r day rx tx; do
+            [ "$day" \< "$START_DATE" ] && continue
+            [ "$day" \> "$END_DATE" ] && continue
+            found=1
+            printf '%-12s %14s %14s %14s\n' "$day" \
+                "$(fmt_bytes "$rx")" "$(fmt_bytes "$tx")" \
+                "$(fmt_bytes "$(counted_of "$rx" "$tx")")"
+        done < "$DAILY_FILE"
+    fi
+    [ "$found" -eq 0 ] && echo "$L_NO_DATA"
+    echo
+    pause
+}
+
+set_language() {
+    echo
+    echo "  1) 中文"
+    echo "  2) English"
+    printf '%s: ' "$L_CHOOSE"
+    local c; read -r c || return
+    case "$c" in
+        1) UI_LANG="zh" ;;
+        2) UI_LANG="en" ;;
+        *) echo "$L_INVALID"; return ;;
+    esac
+    save_config; load_lang; echo "$L_SAVED"
+}
+
+set_date() {  # $1 = start|end
+    local cur="$START_DATE" label="$L_SET_START"
+    [ "$1" = "end" ] && { cur="$END_DATE"; label="$L_SET_END"; }
+    printf '%s (%s: %s): ' "$L_ENTER_DATE" "$L_CURRENT" "$cur"
+    local v; read -r v || return
+    [ -z "$v" ] && return
+    if ! valid_date "$v"; then echo "$L_DATE_ERR"; return; fi
+    if [ "$1" = "start" ]; then
+        [ "$v" \> "$END_DATE" ] && { echo "$L_RANGE_ERR"; return; }
+        START_DATE="$v"
+    else
+        [ "$v" \< "$START_DATE" ] && { echo "$L_RANGE_ERR"; return; }
+        END_DATE="$v"
+    fi
+    save_config; echo "$L_SAVED ($label: $v)"
+}
+
+parse_total() {  # "1000" | "500GB" | "1.5TB" -> bytes (default unit GB, 1024-based)
+    echo "$1" | awk '
+        {
+            s = toupper($0)
+            if (s !~ /^[0-9]+(\.[0-9]+)?(KB|MB|GB|TB|PB|K|M|G|T|P)?$/) exit 1
+            unit = "GB"
+            if (match(s, /(KB|MB|GB|TB|PB|K|M|G|T|P)$/)) {
+                unit = substr(s, RSTART, RLENGTH)
+                s = substr(s, 1, RSTART - 1)
+            }
+            mult = 1024^3
+            if (unit ~ /^K/) mult = 1024
+            else if (unit ~ /^M/) mult = 1024^2
+            else if (unit ~ /^G/) mult = 1024^3
+            else if (unit ~ /^T/) mult = 1024^4
+            else if (unit ~ /^P/) mult = 1024^5
+            printf "%.0f", s * mult
+        }'
+}
+
+set_total() {
+    local cur="$L_UNLIMITED"
+    [ "$TOTAL_BYTES" -gt 0 ] && cur="$(fmt_bytes "$TOTAL_BYTES")"
+    printf '%s (%s: %s): ' "$L_ENTER_TOTAL" "$L_CURRENT" "$cur"
+    local v bytes
+    read -r v || return
+    [ -z "$v" ] && return
+    v="$(echo "$v" | tr -d ' ')"
+    bytes="$(parse_total "$v")" || { echo "$L_TOTAL_ERR"; return; }
+    [ -z "$bytes" ] && { echo "$L_TOTAL_ERR"; return; }
+    TOTAL_BYTES="$bytes"
+    save_config; echo "$L_SAVED"
+}
+
+set_mode() {
+    echo
+    echo "  1) $L_MODE_DOWN"
+    echo "  2) $L_MODE_UP"
+    echo "  3) $L_MODE_BOTH"
+    printf '%s (%s: %s): ' "$L_CHOOSE" "$L_CURRENT" "$(mode_label)"
+    local c; read -r c || return
+    case "$c" in
+        1) MODE="down" ;;
+        2) MODE="up" ;;
+        3) MODE="both" ;;
+        *) echo "$L_INVALID"; return ;;
+    esac
+    save_config; echo "$L_SAVED"
+}
+
+set_iface() {
+    echo
+    echo "  0) $L_AUTO ($L_CURRENT: $IFACE)"
+    local i=0 d name
+    local -a names=()
+    for d in "$SYS_NET"/*; do
+        [ -d "$d" ] || continue
+        name="$(basename "$d")"
+        [ "$name" = "lo" ] && continue
+        i=$((i + 1)); names+=("$name")
+        echo "  $i) $name"
+    done
+    printf '%s: ' "$L_CHOOSE"
+    local c; read -r c || return
+    case "$c" in
+        0) IFACE="auto" ;;
+        ''|*[!0-9]*) echo "$L_INVALID"; return ;;
+        *)
+            if [ "$c" -ge 1 ] && [ "$c" -le "${#names[@]}" ]; then
+                IFACE="${names[$((c - 1))]}"
+            else
+                echo "$L_INVALID"; return
+            fi
+            ;;
+    esac
+    save_config
+    rm -f "$STATE_FILE"   # re-baseline on the new interface
+    collect
+    echo "$L_SAVED"
+}
+
+settings_menu() {
+    while true; do
+        echo
+        echo "${C_BOLD}── $L_SETTINGS ──${C_RESET}"
+        echo "  1) $L_SET_LANG ($L_CURRENT: $UI_LANG)"
+        echo "  2) $L_SET_START ($L_CURRENT: $START_DATE)"
+        echo "  3) $L_SET_END ($L_CURRENT: $END_DATE)"
+        local cur_total="$L_UNLIMITED"
+        [ "$TOTAL_BYTES" -gt 0 ] && cur_total="$(fmt_bytes "$TOTAL_BYTES")"
+        echo "  4) $L_SET_TOTAL ($L_CURRENT: $cur_total)"
+        echo "  5) $L_SET_MODE ($L_CURRENT: $(mode_label))"
+        echo "  6) $L_SET_IFACE ($L_CURRENT: $IFACE)"
+        echo "  0) $L_BACK"
+        printf '%s: ' "$L_CHOOSE"
+        local c
+        read -r c || return
+        case "$c" in
+            1) set_language ;;
+            2) set_date start ;;
+            3) set_date end ;;
+            4) set_total ;;
+            5) set_mode ;;
+            6) set_iface ;;
+            0) return ;;
+            *) echo "$L_INVALID" ;;
+        esac
+    done
+}
+
+reset_data() {
+    confirm "$L_CONFIRM_RESET" || { echo "$L_CANCELLED"; return; }
+    mkdir -p "$DATA_DIR"
+    : > "$DAILY_FILE"
+    rm -f "$STATE_FILE"
+    collect
+    echo "$L_DONE"
+}
+
+uninstall() {
+    confirm "$L_CONFIRM_UNINSTALL" || { echo "$L_CANCELLED"; return; }
+    # systemd timer
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl disable --now lltj-collect.timer >/dev/null 2>&1 || true
+        rm -f /etc/systemd/system/lltj-collect.service \
+              /etc/systemd/system/lltj-collect.timer
+        systemctl daemon-reload >/dev/null 2>&1 || true
+    fi
+    # cron fallback entry
+    if command -v crontab >/dev/null 2>&1; then
+        crontab -l 2>/dev/null | grep -v 'll --collect' | crontab - 2>/dev/null || true
+    fi
+    if confirm "$L_CONFIRM_PURGE"; then
+        rm -rf "$CONFIG_DIR" "$DATA_DIR"
+    fi
+    # Remove the ll command itself (this script is fully parsed by now).
+    local self
+    self="$(command -v ll 2>/dev/null || true)"
+    [ -n "$self" ] && rm -f "$self"
+    case "$0" in */ll) rm -f "$0" ;; esac
+    echo "$L_UNINSTALL_DONE"
+    exit 0
+}
+
+main_menu() {
+    while true; do
+        collect
+        echo
+        show_status
+        echo
+        echo "  1) $L_MENU_REFRESH"
+        echo "  2) $L_MENU_SETTINGS"
+        echo "  3) $L_MENU_DAILY"
+        echo "  4) $L_MENU_RESET"
+        echo "  5) $L_MENU_UNINSTALL"
+        echo "  0) $L_MENU_EXIT"
+        printf '%s: ' "$L_CHOOSE"
+        local c
+        read -r c || return 0
+        case "$c" in
+            1) ;;
+            2) settings_menu ;;
+            3) daily_details ;;
+            4) reset_data ;;
+            5) uninstall ;;
+            0|q|Q) return 0 ;;
+            *) echo "$L_INVALID" ;;
+        esac
+    done
+}
+
+usage() {
+    cat <<EOF
+lltj $VERSION - VPS traffic statistics / VPS 流量统计
+
+Usage:
+  ll              open menu / 打开菜单
+  ll --status     print status once / 只显示状态
+  ll --collect    sample counters once (timer/cron) / 采样一次
+  ll --version    show version / 显示版本
+  ll --help       show this help / 显示帮助
+
+Config: $CONFIG_FILE
+Data:   $DAILY_FILE
+EOF
+}
+
+main() {
+    load_config
+    load_lang
+    case "${1:-}" in
+        ""|menu)
+            [ -f "$CONFIG_FILE" ] || save_config
+            main_menu
+            ;;
+        --status|status)
+            collect
+            show_status
+            ;;
+        --collect|collect)
+            collect
+            ;;
+        --version|-v)
+            echo "lltj $VERSION"
+            ;;
+        --help|-h|help)
+            usage
+            ;;
+        *)
+            usage >&2
+            return 1
+            ;;
+    esac
+}
+
+main "$@"

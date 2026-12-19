@@ -28,29 +28,18 @@ A lightweight one-click VPS traffic statistics script. After installation, type 
 
 ## 安装 / Installation
 
-### 方式一：克隆仓库（私人仓库推荐）/ Clone (recommended for private repos)
+### 方式一：一键命令（推荐）/ One-liner (recommended)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/miuni/lltj/main/install.sh | bash
+```
+
+### 方式二：克隆仓库 / Clone
 
 ```bash
 git clone https://github.com/miuni/lltj.git
 cd lltj
 bash install.sh
-```
-
-### 方式二：一键命令 / One-liner
-
-私人仓库需要带 GitHub Token（需要对该仓库有读权限的 fine-grained token）：
-
-```bash
-export GITHUB_TOKEN=<your-token>
-curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-  -H "Accept: application/vnd.github.raw" \
-  https://api.github.com/repos/miuni/lltj/contents/install.sh | bash
-```
-
-若仓库为公开仓库，可直接：
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/miuni/lltj/main/install.sh | bash
 ```
 
 安装脚本会：把 `ll` 装到 `/usr/local/bin/ll`（非 root 用户为 `~/.local/bin/ll`）、创建配置/数据目录、启用每分钟采样的 systemd timer（无 systemd 时用 cron），并立即做一次基线采样。在交互终端中安装完成后会自动打开菜单。
@@ -98,16 +87,9 @@ ll --help       # 帮助 / help
 
 菜单中选「5) 更新脚本」（或运行 `ll --update`）：脚本会从 GitHub 仓库拉取最新版 `ll`，校验通过后替换并自动重启菜单，配置和统计数据保留，旧版备份为 `ll.bak`。
 
-私人仓库下载需要 Token，先设置再运行：
+也可以用 git 更新：`cd lltj && git pull && bash install.sh`。（若使用私人 fork，更新前需先 `export GITHUB_TOKEN=<your-token>`。）
 
-```bash
-export GITHUB_TOKEN=<your-token>
-ll --update
-```
-
-也可以用 git 更新：`cd lltj && git pull && bash install.sh`。
-
-Choose "5) Update script" in the menu (or run `ll --update`). It downloads the latest `ll` from GitHub, validates it, replaces the installed copy (old version kept as `ll.bak`), and restarts the menu. Config and data are preserved. Private repos need `GITHUB_TOKEN` set, as above.
+Choose "5) Update script" in the menu (or run `ll --update`). It downloads the latest `ll` from GitHub, validates it, replaces the installed copy (old version kept as `ll.bak`), and restarts the menu. Config and data are preserved. (A private fork needs `GITHUB_TOKEN` set first.)
 
 ## 工作原理与说明 / How it works & notes
 

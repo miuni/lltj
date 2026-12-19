@@ -11,7 +11,7 @@
 
 set -u
 
-VERSION="1.1.0"
+VERSION="1.1.1"
 
 # ---------------------------------------------------------------- paths ----
 if [ -n "${LLTJ_CONFIG_DIR:-}" ]; then
@@ -89,7 +89,7 @@ load_lang() {
         L_UPD_CONFIRM="Update now? (config and data are kept)"
         L_UPD_DONE="Updated. Restarting menu..."
         L_UPD_FAIL="Update failed: could not download the new version."
-        L_UPD_HINT="For a private repo, set a token first: export GITHUB_TOKEN=<token>, then run ll again. Or update via: cd lltj && git pull && bash install.sh"
+        L_UPD_HINT="Check your network connection to GitHub, or update via: cd lltj && git pull && bash install.sh (a private fork needs GITHUB_TOKEN set)"
         L_UPD_INVALID="Downloaded file failed validation; update aborted."
         L_UPD_NO_CURL="curl is required for updating."
         L_MENU_EXIT="Exit"
@@ -157,7 +157,7 @@ load_lang() {
         L_UPD_CONFIRM="现在更新？（配置和统计数据保留）"
         L_UPD_DONE="更新完成，正在重启菜单..."
         L_UPD_FAIL="更新失败：无法下载新版本。"
-        L_UPD_HINT="私人仓库需先设置 Token：export GITHUB_TOKEN=<token>，再运行 ll。或用 git 更新：cd lltj && git pull && bash install.sh"
+        L_UPD_HINT="请检查到 GitHub 的网络连接，或用 git 更新：cd lltj && git pull && bash install.sh（私人 fork 需先设置 GITHUB_TOKEN）"
         L_UPD_INVALID="下载的文件校验未通过，已取消更新。"
         L_UPD_NO_CURL="更新需要 curl。"
         L_MENU_EXIT="退出"

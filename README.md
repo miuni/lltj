@@ -17,12 +17,12 @@ A lightweight one-click VPS traffic statistics script. After installation, type 
   - VPS 总流量（如 `1000`、`500GB`、`1TB`，`0` = 不限量）
   - 流量计算方式：仅下行 / 仅上行 / 上下行
   - 统计网卡（默认自动识别默认路由网卡）
-- 周期内每日明细、清空数据、卸载
+- 周期内每日明细、清空数据、菜单内一键更新脚本、卸载
 - 每分钟自动采样网卡计数器（systemd timer，退回 cron），重启后计数器清零也能正确衔接
 - 无第三方依赖，仅需 bash + coreutils/awk（Linux）
 
 - Type `ll` for the menu. The default page shows period download/upload/counted traffic, quota with a progress bar and remaining traffic, daily average and projection, plus today's and cumulative usage.
-- Settings: language (中文/English), start/end dates, total quota, counting mode (download / upload / both), and interface.
+- Settings: language (中文/English), start/end dates, total quota, counting mode (download / upload / both), and interface. One-click self-update from the menu.
 - Samples interface counters every minute (systemd timer, cron fallback); counter resets after reboot are handled.
 - No third-party dependencies: bash + coreutils/awk on Linux.
 
@@ -61,6 +61,7 @@ curl -fsSL https://raw.githubusercontent.com/miuni/lltj/main/install.sh | bash
 ll              # 打开菜单 / open menu
 ll --status     # 只打印状态（适合脚本调用）/ print status once
 ll --collect    # 采样一次（定时任务使用）/ sample counters once
+ll --update     # 从 GitHub 更新脚本 / update script from GitHub
 ll --help       # 帮助 / help
 ```
 
@@ -85,12 +86,28 @@ ll --help       # 帮助 / help
   2) 设置
   3) 周期内每日明细
   4) 清空统计数据
-  5) 卸载
+  5) 更新脚本
+  6) 卸载
   0) 退出
 请选择:
 ```
 
 首次使用建议进「设置」确认：统计周期（默认当月 1 日 ~ 月末）、总流量、计算方式（按服务商计费规则选下行/上行/上下行）。
+
+## 更新 / Updating
+
+菜单中选「5) 更新脚本」（或运行 `ll --update`）：脚本会从 GitHub 仓库拉取最新版 `ll`，校验通过后替换并自动重启菜单，配置和统计数据保留，旧版备份为 `ll.bak`。
+
+私人仓库下载需要 Token，先设置再运行：
+
+```bash
+export GITHUB_TOKEN=<your-token>
+ll --update
+```
+
+也可以用 git 更新：`cd lltj && git pull && bash install.sh`。
+
+Choose "5) Update script" in the menu (or run `ll --update`). It downloads the latest `ll` from GitHub, validates it, replaces the installed copy (old version kept as `ll.bak`), and restarts the menu. Config and data are preserved. Private repos need `GITHUB_TOKEN` set, as above.
 
 ## 工作原理与说明 / How it works & notes
 

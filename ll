@@ -11,7 +11,7 @@
 
 set -u
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 
 # ---------------------------------------------------------------- paths ----
 if [ -n "${LLTJ_CONFIG_DIR:-}" ]; then
@@ -81,7 +81,17 @@ load_lang() {
         L_MENU_SETTINGS="Settings"
         L_MENU_DAILY="Daily details in period"
         L_MENU_RESET="Reset statistics data"
+        L_MENU_UPDATE="Update script"
         L_MENU_UNINSTALL="Uninstall"
+        L_UPD_CHECKING="Checking for updates..."
+        L_UPD_LATEST="Already the latest version"
+        L_UPD_NEW="New version available"
+        L_UPD_CONFIRM="Update now? (config and data are kept)"
+        L_UPD_DONE="Updated. Restarting menu..."
+        L_UPD_FAIL="Update failed: could not download the new version."
+        L_UPD_HINT="For a private repo, set a token first: export GITHUB_TOKEN=<token>, then run ll again. Or update via: cd lltj && git pull && bash install.sh"
+        L_UPD_INVALID="Downloaded file failed validation; update aborted."
+        L_UPD_NO_CURL="curl is required for updating."
         L_MENU_EXIT="Exit"
         L_CHOOSE="Choose"
         L_INVALID="Invalid choice."
@@ -139,7 +149,17 @@ load_lang() {
         L_MENU_SETTINGS="设置"
         L_MENU_DAILY="周期内每日明细"
         L_MENU_RESET="清空统计数据"
+        L_MENU_UPDATE="更新脚本"
         L_MENU_UNINSTALL="卸载"
+        L_UPD_CHECKING="正在检查更新..."
+        L_UPD_LATEST="已是最新版本"
+        L_UPD_NEW="发现新版本"
+        L_UPD_CONFIRM="现在更新？（配置和统计数据保留）"
+        L_UPD_DONE="更新完成，正在重启菜单..."
+        L_UPD_FAIL="更新失败：无法下载新版本。"
+        L_UPD_HINT="私人仓库需先设置 Token：export GITHUB_TOKEN=<token>，再运行 ll。或用 git 更新：cd lltj && git pull && bash install.sh"
+        L_UPD_INVALID="下载的文件校验未通过，已取消更新。"
+        L_UPD_NO_CURL="更新需要 curl。"
         L_MENU_EXIT="退出"
         L_CHOOSE="请选择"
         L_INVALID="无效选择。"
@@ -594,6 +614,68 @@ reset_data() {
     echo "$L_DONE"
 }
 
+update_script() {
+    local repo="${LLTJ_REPO:-miuni/lltj}"
+    local branch="${LLTJ_BRANCH:-main}"
+    local token="${LLTJ_TOKEN:-${GITHUB_TOKEN:-}}"
+    if ! command -v curl >/dev/null 2>&1; then
+        echo "$L_UPD_NO_CURL"; pause; return
+    fi
+    echo "$L_UPD_CHECKING ($repo@$branch, $L_CURRENT: v$VERSION)"
+    local tmpdir tmp
+    tmpdir="$(mktemp -d)" || return
+    tmp="$tmpdir/ll"
+    local ok=0
+    if [ -n "$token" ]; then
+        curl -fsSL --max-time 30 \
+            -H "Authorization: Bearer $token" \
+            -H "Accept: application/vnd.github.raw" \
+            "https://api.github.com/repos/$repo/contents/ll?ref=$branch" \
+            -o "$tmp" && ok=1
+    else
+        curl -fsSL --max-time 30 \
+            "https://raw.githubusercontent.com/$repo/$branch/ll" \
+            -o "$tmp" && ok=1
+    fi
+    if [ "$ok" -ne 1 ] || [ ! -s "$tmp" ]; then
+        echo "$L_UPD_FAIL"
+        echo "$L_UPD_HINT"
+        rm -rf "$tmpdir"; pause; return
+    fi
+    # Validate before touching the installed script.
+    local new_version
+    new_version="$(sed -n 's/^VERSION="\([^"]*\)".*/\1/p' "$tmp" | head -n 1)"
+    if [ -z "$new_version" ] || ! head -n 1 "$tmp" | grep -q '^#!' \
+       || ! grep -q 'lltj' "$tmp" || ! bash -n "$tmp" 2>/dev/null; then
+        echo "$L_UPD_INVALID"
+        rm -rf "$tmpdir"; pause; return
+    fi
+    if [ "$new_version" = "$VERSION" ]; then
+        echo "$L_UPD_LATEST (v$VERSION)."
+        rm -rf "$tmpdir"; pause; return
+    fi
+    echo "$L_UPD_NEW: v$VERSION -> v$new_version"
+    if ! confirm "$L_UPD_CONFIRM"; then
+        echo "$L_CANCELLED"
+        rm -rf "$tmpdir"; return
+    fi
+    local self
+    self="$(command -v ll 2>/dev/null || true)"
+    [ -z "$self" ] && self="$0"
+    cp "$self" "$self.bak" 2>/dev/null || true
+    chmod +x "$tmp"
+    # mv replaces the path with a new inode; the running bash keeps the old
+    # one, so this is safe. Then restart into the new version.
+    if mv "$tmp" "$self"; then
+        rm -rf "$tmpdir"
+        echo "$L_UPD_DONE"
+        exec "$self"
+    else
+        echo "$L_UPD_FAIL"
+        rm -rf "$tmpdir"; pause
+    fi
+}
+
 uninstall() {
     confirm "$L_CONFIRM_UNINSTALL" || { echo "$L_CANCELLED"; return; }
     # systemd timer
@@ -629,7 +711,8 @@ main_menu() {
         echo "  2) $L_MENU_SETTINGS"
         echo "  3) $L_MENU_DAILY"
         echo "  4) $L_MENU_RESET"
-        echo "  5) $L_MENU_UNINSTALL"
+        echo "  5) $L_MENU_UPDATE"
+        echo "  6) $L_MENU_UNINSTALL"
         echo "  0) $L_MENU_EXIT"
         printf '%s: ' "$L_CHOOSE"
         local c
@@ -639,7 +722,8 @@ main_menu() {
             2) settings_menu ;;
             3) daily_details ;;
             4) reset_data ;;
-            5) uninstall ;;
+            5) update_script ;;
+            6) uninstall ;;
             0|q|Q) return 0 ;;
             *) echo "$L_INVALID" ;;
         esac
@@ -654,6 +738,7 @@ Usage:
   ll              open menu / 打开菜单
   ll --status     print status once / 只显示状态
   ll --collect    sample counters once (timer/cron) / 采样一次
+  ll --update     update script from GitHub / 从 GitHub 更新脚本
   ll --version    show version / 显示版本
   ll --help       show this help / 显示帮助
 
@@ -676,6 +761,9 @@ main() {
             ;;
         --collect|collect)
             collect
+            ;;
+        --update|update)
+            update_script
             ;;
         --version|-v)
             echo "lltj $VERSION"

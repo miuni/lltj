@@ -11,7 +11,7 @@
 
 set -u
 
-VERSION="1.2.0"
+VERSION="1.2.1"
 
 # ---------------------------------------------------------------- paths ----
 if [ -n "${LLTJ_CONFIG_DIR:-}" ]; then
@@ -107,13 +107,14 @@ load_lang() {
         L_SET_IFACE="Interface"
         L_SET_PERIOD="Statistics period"
         L_PERIOD_SIMPLE="Simple: monthly start day"
-        L_PERIOD_CUSTOM="Custom"
+        L_PERIOD_CUSTOM="Custom: start/end dates"
         L_MONTHLY_DAY="Monthly start day"
         L_ENTER_DAY="Enter monthly start day (1-31; short months use their last day)"
         L_DAY_ERR="Invalid day, enter 1-31."
         L_EFFECTIVE="Current period"
         L_SIMPLE="simple"
         L_CUSTOM="custom"
+        L_KEEP="Enter to keep"
         L_BACK="Back"
         L_CURRENT="current"
         L_ENTER_DATE="Enter date (YYYY-MM-DD)"
@@ -184,13 +185,14 @@ load_lang() {
         L_SET_IFACE="统计网卡"
         L_SET_PERIOD="统计周期设置"
         L_PERIOD_SIMPLE="简单设置：每月起始日"
-        L_PERIOD_CUSTOM="自定义设置"
+        L_PERIOD_CUSTOM="自定义设置：起止日期"
         L_MONTHLY_DAY="每月起始日"
         L_ENTER_DAY="输入每月起始日 (1-31；短月份自动用月末)"
         L_DAY_ERR="日期无效，请输入 1-31。"
         L_EFFECTIVE="当前生效周期"
         L_SIMPLE="简单"
         L_CUSTOM="自定义"
+        L_KEEP="回车保持"
         L_BACK="返回"
         L_CURRENT="当前"
         L_ENTER_DATE="输入日期 (YYYY-MM-DD)"
@@ -545,22 +547,28 @@ set_language() {
     save_config; load_lang; echo "$L_SAVED"
 }
 
-set_date() {  # $1 = start|end
-    local cur="$START_DATE" label="$L_SET_START"
-    [ "$1" = "end" ] && { cur="$END_DATE"; label="$L_SET_END"; }
-    printf '%s (%s: %s): ' "$L_ENTER_DATE" "$L_CURRENT" "$cur"
-    local v; read -r v || return
-    [ -z "$v" ] && return
-    if ! valid_date "$v"; then echo "$L_DATE_ERR"; return; fi
-    if [ "$1" = "start" ]; then
-        [ "$v" \> "$END_DATE" ] && { echo "$L_RANGE_ERR"; return; }
-        START_DATE="$v"
-    else
-        [ "$v" \< "$START_DATE" ] && { echo "$L_RANGE_ERR"; return; }
-        END_DATE="$v"
+set_custom_period() {
+    local new_start="$START_DATE" new_end="$END_DATE" v
+    printf '%s - %s (%s %s: %s): ' "$L_ENTER_DATE" "$L_SET_START" "$L_KEEP" "$L_CURRENT" "$START_DATE"
+    read -r v || return
+    if [ -n "$v" ]; then
+        valid_date "$v" || { echo "$L_DATE_ERR"; return; }
+        new_start="$v"
     fi
+    printf '%s - %s (%s %s: %s): ' "$L_ENTER_DATE" "$L_SET_END" "$L_KEEP" "$L_CURRENT" "$END_DATE"
+    read -r v || return
+    if [ -n "$v" ]; then
+        valid_date "$v" || { echo "$L_DATE_ERR"; return; }
+        new_end="$v"
+    fi
+    if [ "$new_start" \> "$new_end" ]; then
+        echo "$L_RANGE_ERR"; return
+    fi
+    START_DATE="$new_start"
+    END_DATE="$new_end"
     PERIOD_MODE="custom"
-    save_config; echo "$L_SAVED ($label: $v)"
+    save_config
+    echo "$L_SAVED $L_EFFECTIVE: $START_DATE ~ $END_DATE"
 }
 
 parse_total() {  # "1000" | "500GB" | "1.5TB" -> bytes (default unit GB, 1024-based)
@@ -605,16 +613,14 @@ period_menu() {
         echo "${C_BOLD}── $L_SET_PERIOD ──${C_RESET}"
         echo "$L_CURRENT: $(period_mode_label)   $L_EFFECTIVE: $START_DATE ~ $END_DATE"
         echo "  1) $L_PERIOD_SIMPLE ($L_CURRENT: $MONTHLY_START_DAY)"
-        echo "  2) $L_PERIOD_CUSTOM - $L_SET_START ($L_CURRENT: $START_DATE)"
-        echo "  3) $L_PERIOD_CUSTOM - $L_SET_END ($L_CURRENT: $END_DATE)"
+        echo "  2) $L_PERIOD_CUSTOM ($L_CURRENT: $START_DATE ~ $END_DATE)"
         echo "  0) $L_BACK"
         printf '%s: ' "$L_CHOOSE"
         local c
         read -r c || return
         case "$c" in
             1) set_monthly_day ;;
-            2) set_date start ;;
-            3) set_date end ;;
+            2) set_custom_period ;;
             0) return ;;
             *) echo "$L_INVALID" ;;
         esac

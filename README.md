@@ -17,7 +17,7 @@
   - 今日流量与累计流量（自开始统计之日起）
 - 设置中可调整：
   - 语言：中文 / English
-  - 统计起始日期、结束日期
+  - 统计周期：简单设置（只填每月起始日，如每月 15 日，周期自动滚动）或自定义设置（手动填起始/结束日期）
   - VPS 总流量（如 `1000`、`500GB`、`1TB`，`0` = 不限量）
   - 流量计算方式：仅下行 / 仅上行 / 上下行
   - 统计网卡（默认自动识别默认路由网卡）
@@ -59,7 +59,7 @@ ll --help       # 帮助
 ════════════════════════════════════════════
   VPS 流量统计 (lltj)    网卡: eth0
 ════════════════════════════════════════════
-统计周期: 2026-12-01 ~ 2026-12-31   (剩余天数: 12)
+统计周期: 2026-12-01 ~ 2026-12-31   (简单 · 每月起始日 1, 剩余天数: 12)
 周期下行: 123.45 GB    周期上行: 98.76 GB
 周期计费流量 (上下行): 222.21 GB
 总流量: 1000.00 GB    已用: 22.2%    剩余: 777.79 GB
@@ -80,7 +80,7 @@ ll --help       # 帮助
 请选择:
 ```
 
-首次使用建议进「设置」确认：统计周期（默认当月 1 日 ~ 月末）、总流量、计算方式（按服务商计费规则选下行/上行/上下行）。
+首次使用建议进「设置」确认：统计周期（默认简单设置、每月 1 日起；服务商若按开通日重置，在「设置 → 统计周期设置 → 简单设置」填每月起始日即可）、总流量、计算方式（按服务商计费规则选下行/上行/上下行）。
 
 ### 更新
 
@@ -127,7 +127,7 @@ A lightweight one-click VPS traffic statistics script. After installation, type 
   - Today's traffic and cumulative traffic (since statistics started)
 - Adjustable in Settings:
   - Language: 中文 / English
-  - Statistics start date and end date
+  - Statistics period: simple mode (just set the monthly start day, e.g. the 15th, and the cycle rolls automatically) or custom mode (set start/end dates manually)
   - Total VPS quota (e.g. `1000`, `500GB`, `1TB`; `0` = unlimited)
   - Counting mode: download only / upload only / download + upload
   - Interface to monitor (defaults to the default-route interface)
@@ -169,7 +169,7 @@ Menu example:
 ════════════════════════════════════════════
   VPS Traffic Statistics (lltj)    Interface: eth0
 ════════════════════════════════════════════
-Period: 2026-12-01 ~ 2026-12-31   (days left: 12)
+Period: 2026-12-01 ~ 2026-12-31   (simple · Monthly start day 1, days left: 12)
 Period download: 123.45 GB    Period upload: 98.76 GB
 Period counted traffic (download + upload): 222.21 GB
 Quota: 1000.00 GB    used: 22.2%    remaining: 777.79 GB
@@ -190,7 +190,7 @@ Cumulative counted (download + upload): 846.90 GB  (cumulative since statistics 
 Choose:
 ```
 
-On first use, open Settings and confirm: the statistics period (defaults to the current calendar month), the total quota, and the counting mode (match your provider's billing rule: download, upload, or both).
+On first use, open Settings and confirm: the statistics period (simple mode starting on the 1st by default; if your provider resets on your signup day, set that monthly start day under Settings → Statistics period → Simple), the total quota, and the counting mode (match your provider's billing rule: download, upload, or both).
 
 ### Updating
 

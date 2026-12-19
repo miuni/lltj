@@ -11,7 +11,7 @@
 
 set -u
 
-VERSION="1.1.1"
+VERSION="1.2.0"
 
 # ---------------------------------------------------------------- paths ----
 if [ -n "${LLTJ_CONFIG_DIR:-}" ]; then
@@ -39,6 +39,8 @@ SYS_NET="${LLTJ_SYS_NET:-/sys/class/net}"
 UI_LANG="zh"
 START_DATE=""
 END_DATE=""
+PERIOD_MODE="monthly"  # monthly (simple) | custom
+MONTHLY_START_DAY=1    # for monthly mode: cycle starts on this day
 TOTAL_BYTES=0          # 0 = unlimited / not set
 MODE="both"            # down | up | both
 IFACE="auto"
@@ -103,6 +105,15 @@ load_lang() {
         L_SET_TOTAL="Total quota"
         L_SET_MODE="Counting mode"
         L_SET_IFACE="Interface"
+        L_SET_PERIOD="Statistics period"
+        L_PERIOD_SIMPLE="Simple: monthly start day"
+        L_PERIOD_CUSTOM="Custom"
+        L_MONTHLY_DAY="Monthly start day"
+        L_ENTER_DAY="Enter monthly start day (1-31; short months use their last day)"
+        L_DAY_ERR="Invalid day, enter 1-31."
+        L_EFFECTIVE="Current period"
+        L_SIMPLE="simple"
+        L_CUSTOM="custom"
         L_BACK="Back"
         L_CURRENT="current"
         L_ENTER_DATE="Enter date (YYYY-MM-DD)"
@@ -166,11 +177,20 @@ load_lang() {
         L_PRESS_ENTER="按回车继续..."
         L_SETTINGS="设置"
         L_SET_LANG="语言 / Language"
-        L_SET_START="统计起始日期"
-        L_SET_END="统计结束日期"
+        L_SET_START="起始日期"
+        L_SET_END="结束日期"
         L_SET_TOTAL="VPS 总流量"
         L_SET_MODE="流量计算方式"
         L_SET_IFACE="统计网卡"
+        L_SET_PERIOD="统计周期设置"
+        L_PERIOD_SIMPLE="简单设置：每月起始日"
+        L_PERIOD_CUSTOM="自定义设置"
+        L_MONTHLY_DAY="每月起始日"
+        L_ENTER_DAY="输入每月起始日 (1-31；短月份自动用月末)"
+        L_DAY_ERR="日期无效，请输入 1-31。"
+        L_EFFECTIVE="当前生效周期"
+        L_SIMPLE="简单"
+        L_CUSTOM="自定义"
         L_BACK="返回"
         L_CURRENT="当前"
         L_ENTER_DATE="输入日期 (YYYY-MM-DD)"
@@ -200,6 +220,14 @@ mode_label() {
     esac
 }
 
+period_mode_label() {
+    if [ "$PERIOD_MODE" = "monthly" ]; then
+        echo "$L_SIMPLE · $L_MONTHLY_DAY $MONTHLY_START_DAY"
+    else
+        echo "$L_CUSTOM"
+    fi
+}
+
 # --------------------------------------------------------------- config ----
 valid_date() {
     case "$1" in
@@ -213,14 +241,45 @@ today() { echo "${LLTJ_TODAY:-$(date +%F)}"; }
 
 default_period() {
     local first
-    first="$(date +%Y-%m-01)"
+    first="$(today | cut -c1-7)-01"
     START_DATE="$first"
     END_DATE="$(date -d "$first +1 month -1 day" +%F)"
 }
 
+clamped_date() {  # YYYY-MM day -> YYYY-MM-DD, day clamped to month length
+    local last d="$2"
+    last="$(date -d "$1-01 +1 month -1 day" +%d)"
+    [ "$d" -gt "$last" ] && d="$last"
+    printf '%s-%02d' "$1" "$d"
+}
+
+# Simple mode: the cycle runs from MONTHLY_START_DAY of one month to the day
+# before MONTHLY_START_DAY of the next, rolling automatically each month.
+compute_monthly_period() {
+    local t ym cur_start
+    t="$(today)"; ym="${t%-*}"
+    cur_start="$(clamped_date "$ym" "$MONTHLY_START_DAY")"
+    if [ "$t" \< "$cur_start" ]; then
+        START_DATE="$(clamped_date "$(date -d "$ym-01 -1 month" +%Y-%m)" "$MONTHLY_START_DAY")"
+        END_DATE="$(date -d "$cur_start -1 day" +%F)"
+    else
+        START_DATE="$cur_start"
+        END_DATE="$(date -d "$(clamped_date "$(date -d "$ym-01 +1 month" +%Y-%m)" "$MONTHLY_START_DAY") -1 day" +%F)"
+    fi
+}
+
+apply_period_mode() {
+    [ "$PERIOD_MODE" = "monthly" ] && compute_monthly_period
+    return 0
+}
+
 load_config() {
     default_period
-    [ -f "$CONFIG_FILE" ] || return 0
+    if [ ! -f "$CONFIG_FILE" ]; then
+        apply_period_mode
+        return 0
+    fi
+    PERIOD_MODE="custom"  # legacy config without PERIOD_MODE: keep its dates
     local key value
     while IFS='=' read -r key value; do
         case "$key" in
@@ -230,11 +289,17 @@ load_config() {
             TOTAL_BYTES) case "$value" in ''|*[!0-9]*) ;; *) TOTAL_BYTES="$value" ;; esac ;;
             MODE)        case "$value" in down|up|both) MODE="$value" ;; esac ;;
             IFACE)       [ -n "$value" ] && IFACE="$value" ;;
+            PERIOD_MODE) case "$value" in monthly|custom) PERIOD_MODE="$value" ;; esac ;;
+            MONTHLY_START_DAY)
+                case "$value" in ''|*[!0-9]*) ;;
+                    *) [ "$value" -ge 1 ] && [ "$value" -le 31 ] && MONTHLY_START_DAY="$value" ;;
+                esac ;;
         esac
     done < "$CONFIG_FILE"
     if [ "$START_DATE" \> "$END_DATE" ]; then
         local tmp="$START_DATE"; START_DATE="$END_DATE"; END_DATE="$tmp"
     fi
+    apply_period_mode
 }
 
 save_config() {
@@ -242,6 +307,8 @@ save_config() {
     local tmp="$CONFIG_FILE.tmp.$$"
     {
         echo "UI_LANG=$UI_LANG"
+        echo "PERIOD_MODE=$PERIOD_MODE"
+        echo "MONTHLY_START_DAY=$MONTHLY_START_DAY"
         echo "START_DATE=$START_DATE"
         echo "END_DATE=$END_DATE"
         echo "TOTAL_BYTES=$TOTAL_BYTES"
@@ -412,7 +479,7 @@ show_status() {
     echo "${C_CYAN}════════════════════════════════════════════${C_RESET}"
     echo "  ${C_BOLD}$L_TITLE${C_RESET}    $L_IFACE: $iface"
     echo "${C_CYAN}════════════════════════════════════════════${C_RESET}"
-    echo "$L_PERIOD: $START_DATE ~ $END_DATE   ($L_DAYS_LEFT: $days_left)"
+    echo "$L_PERIOD: $START_DATE ~ $END_DATE   ($(period_mode_label), $L_DAYS_LEFT: $days_left)"
     echo "$L_PERIOD_DOWN: $(fmt_bytes "$p_rx")    $L_PERIOD_UP: $(fmt_bytes "$p_tx")"
     echo "${C_BOLD}$L_PERIOD_COUNTED ($(mode_label)): $(fmt_bytes "$p_counted")${C_RESET}"
 
@@ -492,6 +559,7 @@ set_date() {  # $1 = start|end
         [ "$v" \< "$START_DATE" ] && { echo "$L_RANGE_ERR"; return; }
         END_DATE="$v"
     fi
+    PERIOD_MODE="custom"
     save_config; echo "$L_SAVED ($label: $v)"
 }
 
@@ -513,6 +581,44 @@ parse_total() {  # "1000" | "500GB" | "1.5TB" -> bytes (default unit GB, 1024-ba
             else if (unit ~ /^P/) mult = 1024^5
             printf "%.0f", s * mult
         }'
+}
+
+set_monthly_day() {
+    printf '%s (%s: %s): ' "$L_ENTER_DAY" "$L_CURRENT" "$MONTHLY_START_DAY"
+    local v
+    read -r v || return
+    [ -z "$v" ] && return
+    case "$v" in ''|*[!0-9]*) echo "$L_DAY_ERR"; return ;; esac
+    if [ "$v" -lt 1 ] || [ "$v" -gt 31 ]; then
+        echo "$L_DAY_ERR"; return
+    fi
+    MONTHLY_START_DAY="$v"
+    PERIOD_MODE="monthly"
+    apply_period_mode
+    save_config
+    echo "$L_SAVED $L_EFFECTIVE: $START_DATE ~ $END_DATE"
+}
+
+period_menu() {
+    while true; do
+        echo
+        echo "${C_BOLD}── $L_SET_PERIOD ──${C_RESET}"
+        echo "$L_CURRENT: $(period_mode_label)   $L_EFFECTIVE: $START_DATE ~ $END_DATE"
+        echo "  1) $L_PERIOD_SIMPLE ($L_CURRENT: $MONTHLY_START_DAY)"
+        echo "  2) $L_PERIOD_CUSTOM - $L_SET_START ($L_CURRENT: $START_DATE)"
+        echo "  3) $L_PERIOD_CUSTOM - $L_SET_END ($L_CURRENT: $END_DATE)"
+        echo "  0) $L_BACK"
+        printf '%s: ' "$L_CHOOSE"
+        local c
+        read -r c || return
+        case "$c" in
+            1) set_monthly_day ;;
+            2) set_date start ;;
+            3) set_date end ;;
+            0) return ;;
+            *) echo "$L_INVALID" ;;
+        esac
+    done
 }
 
 set_total() {
@@ -581,24 +687,22 @@ settings_menu() {
         echo
         echo "${C_BOLD}── $L_SETTINGS ──${C_RESET}"
         echo "  1) $L_SET_LANG ($L_CURRENT: $UI_LANG)"
-        echo "  2) $L_SET_START ($L_CURRENT: $START_DATE)"
-        echo "  3) $L_SET_END ($L_CURRENT: $END_DATE)"
+        echo "  2) $L_SET_PERIOD ($L_CURRENT: $(period_mode_label), $START_DATE ~ $END_DATE)"
         local cur_total="$L_UNLIMITED"
         [ "$TOTAL_BYTES" -gt 0 ] && cur_total="$(fmt_bytes "$TOTAL_BYTES")"
-        echo "  4) $L_SET_TOTAL ($L_CURRENT: $cur_total)"
-        echo "  5) $L_SET_MODE ($L_CURRENT: $(mode_label))"
-        echo "  6) $L_SET_IFACE ($L_CURRENT: $IFACE)"
+        echo "  3) $L_SET_TOTAL ($L_CURRENT: $cur_total)"
+        echo "  4) $L_SET_MODE ($L_CURRENT: $(mode_label))"
+        echo "  5) $L_SET_IFACE ($L_CURRENT: $IFACE)"
         echo "  0) $L_BACK"
         printf '%s: ' "$L_CHOOSE"
         local c
         read -r c || return
         case "$c" in
             1) set_language ;;
-            2) set_date start ;;
-            3) set_date end ;;
-            4) set_total ;;
-            5) set_mode ;;
-            6) set_iface ;;
+            2) period_menu ;;
+            3) set_total ;;
+            4) set_mode ;;
+            5) set_iface ;;
             0) return ;;
             *) echo "$L_INVALID" ;;
         esac

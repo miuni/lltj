@@ -11,7 +11,7 @@
 
 set -u
 
-VERSION="1.4.0"
+VERSION="1.4.1"
 
 # ---------------------------------------------------------------- paths ----
 if [ -n "${LLTJ_CONFIG_DIR:-}" ]; then
@@ -438,10 +438,26 @@ read_counters() {  # $1 = iface -> "rx tx"
 collect() {
     mkdir -p "$DATA_DIR"
     # Serialize timer / menu / manual runs when flock is available.
+    # The lock must be released when this sample finishes: holding it for
+    # the whole menu session would make every timer sample in between
+    # silently skip, misattributing traffic if the menu stays open
+    # across midnight or a period boundary.
     if command -v flock >/dev/null 2>&1; then
-        exec 9>"$DATA_DIR/.lock" 2>/dev/null || true
-        flock -n 9 2>/dev/null || return 0
+        local lock_fd rc
+        exec {lock_fd}>"$DATA_DIR/.lock" 2>/dev/null || { collect_locked; return; }
+        if ! flock -n "$lock_fd" 2>/dev/null; then
+            exec {lock_fd}>&-
+            return 0
+        fi
+        collect_locked; rc=$?
+        flock -u "$lock_fd" 2>/dev/null
+        exec {lock_fd}>&-
+        return "$rc"
     fi
+    collect_locked
+}
+
+collect_locked() {
     local iface counters rx tx
     iface="$(detect_iface)" || return 0
     counters="$(read_counters "$iface")" || return 0

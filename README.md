@@ -30,13 +30,13 @@
 方式一：一键命令（推荐）
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/miuni/lltj/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/xiaoxiami556/lltj/main/install.sh | bash
 ```
 
 方式二：克隆仓库
 
 ```bash
-git clone https://github.com/miuni/lltj.git
+git clone https://github.com/xiaoxiami556/lltj.git
 cd lltj
 bash install.sh
 ```
@@ -149,13 +149,13 @@ A lightweight one-click VPS traffic statistics script. After installation, type 
 Option 1: one-liner (recommended)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/miuni/lltj/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/xiaoxiami556/lltj/main/install.sh | bash
 ```
 
 Option 2: clone the repository
 
 ```bash
-git clone https://github.com/miuni/lltj.git
+git clone https://github.com/xiaoxiami556/lltj.git
 cd lltj
 bash install.sh
 ```

@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # lltj one-click installer / 一键安装脚本
 #
-# One-liner:                 curl -fsSL https://raw.githubusercontent.com/miuni/lltj/main/install.sh | bash
+# One-liner:                 curl -fsSL https://raw.githubusercontent.com/xiaoxiami556/lltj/main/install.sh | bash
 # From a cloned repo:        bash install.sh
 # (Private fork: set GITHUB_TOKEN and fetch install.sh via the GitHub API
 #  contents endpoint with an Authorization header instead.)
 #
 # Env overrides:
-#   LLTJ_REPO    owner/repo to download from (default: miuni/lltj)
+#   LLTJ_REPO    owner/repo to download from (default: xiaoxiami556/lltj)
 #   LLTJ_BRANCH  branch (default: main)
 #   GITHUB_TOKEN / LLTJ_TOKEN  token, only needed for a private fork
 
 set -eu
 
-REPO="${LLTJ_REPO:-miuni/lltj}"
+REPO="${LLTJ_REPO:-xiaoxiami556/lltj}"
 BRANCH="${LLTJ_BRANCH:-main}"
 TOKEN="${LLTJ_TOKEN:-${GITHUB_TOKEN:-}}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo .)"

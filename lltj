@@ -794,7 +794,7 @@ reset_data() {
 }
 
 update_script() {
-    local repo="${LLTJ_REPO:-miuni/lltj}"
+    local repo="${LLTJ_REPO:-xiaoxiami556/lltj}"
     local branch="${LLTJ_BRANCH:-main}"
     local token="${LLTJ_TOKEN:-${GITHUB_TOKEN:-}}"
     if ! command -v curl >/dev/null 2>&1; then
